@@ -1,25 +1,22 @@
 #include <Arduino.h>
 #include <USB.h>
-#include "Atuador.h"
-#include "Config.h"
-#include "Estado.h"
-#include "Pedal.h"
-#include "Tarefas.h"
-#include "Teclado.h"
-#include "Volante.h"
+#include "config.h"
+#include "tasks.h"
 
 void setup()
 {
-  Serial.begin(Config::BAUD_SERIAL);
-  Pedal::configurarAdc();
-  Estado::iniciar();
-  Volante::iniciar();
-  Atuador::iniciar();
-  Teclado::iniciar();
+  Serial.begin(cfg::serialBaud);
+
+  USB.VID(cfg::usbVid);
+  USB.PID(cfg::usbPid);
+  USB.productName(cfg::usbProductName);
+  USB.manufacturerName(cfg::usbManufacturerName);
+  USB.usbVersion(0x0200);
   USB.begin();
-  if (!iniciarTarefas())
+
+  if (!tasks::start())
   {
-    while (true)
+    for (;;)
     {
       delay(1000);
     }

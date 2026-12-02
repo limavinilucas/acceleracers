@@ -1,35 +1,77 @@
-#include "Pedal.h"
+#include "pedal.h"
+#include <Arduino.h>
 
-Pedal::Pedal(uint8_t pino, uint16_t minimo, uint16_t maximo)
-    : pino(pino), minimo(minimo), maximo(maximo), filtrado(0.0f)
+Pedal::Pedal(const PedalConfig &config)
+    : config_(config), ema_(static_cast<float>(config.rest)), initialized_(false)
 {
 }
 
-void Pedal::configurarAdc()
+void Pedal::begin()
 {
   analogReadResolution(12);
-  analogSetAttenuation(ADC_11db);
+  analogSetPinAttenuation(config_.pin, ADC_11db);
 }
 
-void Pedal::iniciar()
+uint16_t Pedal::readMedian() const
 {
-  pinMode(pino, INPUT);
-  filtrado = lerMedia();
-}
+  uint16_t samples[cfg::pedalFilterSamples];
 
-uint16_t Pedal::lerMedia() const
-{
-  uint32_t soma = 0;
-  for (uint8_t i = 0; i < Config::AMOSTRAS_ADC; i++)
+  for (int i = 0; i < cfg::pedalFilterSamples; i++)
   {
-    soma += analogRead(pino);
+    samples[i] = static_cast<uint16_t>(analogRead(config_.pin));
   }
-  return soma / Config::AMOSTRAS_ADC;
+
+  for (int i = 1; i < cfg::pedalFilterSamples; i++)
+  {
+    const uint16_t key = samples[i];
+    int j = i - 1;
+
+    while (j >= 0 && samples[j] > key)
+    {
+      samples[j + 1] = samples[j];
+      j--;
+    }
+
+    samples[j + 1] = key;
+  }
+
+  return samples[cfg::pedalFilterSamples / 2];
 }
 
-uint8_t Pedal::atualizar()
+uint8_t Pedal::toHid(int filtered) const
 {
-  filtrado += Config::ALFA_PEDAL * (lerMedia() - filtrado);
-  long valor = constrain((long)filtrado, (long)minimo, (long)maximo);
-  return (uint8_t)map(valor, (long)minimo, (long)maximo, 0, 100);
+  const int threshold = config_.rest + config_.deadzone;
+  const int span = config_.maximum - threshold;
+  const int clamped = constrain(filtered, config_.rest, config_.maximum);
+
+  if (clamped <= threshold || span <= 0)
+  {
+    return 0;
+  }
+
+  int output = map(clamped - threshold, 0, span, 0, 255);
+
+  if (config_.invert)
+  {
+    output = 255 - output;
+  }
+
+  return static_cast<uint8_t>(constrain(output, 0, 255));
+}
+
+PedalSample Pedal::read()
+{
+  const uint16_t median = readMedian();
+
+  if (!initialized_)
+  {
+    ema_ = static_cast<float>(median);
+    initialized_ = true;
+  }
+
+  ema_ = config_.emaAlpha * median + (1.0f - config_.emaAlpha) * ema_;
+
+  const int filtered = static_cast<int>(ema_ + 0.5f);
+
+  return PedalSample{median, static_cast<uint16_t>(filtered), toHid(filtered)};
 }

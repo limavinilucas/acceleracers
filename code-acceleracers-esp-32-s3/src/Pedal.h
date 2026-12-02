@@ -1,19 +1,20 @@
 #pragma once
-#include <Arduino.h>
-#include "Config.h"
+
+#include "config.h"
+#include "types.h"
 
 class Pedal
 {
 public:
-  Pedal(uint8_t pino, uint16_t minimo = Config::ADC_MINIMO, uint16_t maximo = Config::ADC_MAXIMO);
-  static void configurarAdc();
-  void iniciar();
-  uint8_t atualizar();
+  explicit Pedal(const PedalConfig &config);
+  void begin();
+  PedalSample read();
 
 private:
-  uint16_t lerMedia() const;
-  uint8_t pino;
-  uint16_t minimo;
-  uint16_t maximo;
-  float filtrado;
+  uint16_t readMedian() const;
+  uint8_t toHid(int filtered) const;
+
+  const PedalConfig &config_;
+  float ema_;
+  bool initialized_;
 };
